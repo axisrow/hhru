@@ -15,7 +15,9 @@ jobs:
         # playwright>=1.59,<1.60 не знает платформу ubuntu26.04-x64 и падает
         # на `playwright install chromium` до запуска тестов. Вернуть
         # ubuntu-latest, когда пин Playwright расширится на новую версию.
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        # macOS убрана по решению владельца (2026-12-23): квота macOS-раннеров
+        # аккаунта отменяет джобы посреди прогона; macOS гоняется локально.
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +50,7 @@ jobs:
           sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -exec grep -l 'dl.google.com' {} + | sudo xargs -r rm -f || true
           python -m playwright install --with-deps chromium
 
-      - name: Install Chromium (Windows/macOS)
+      - name: Install Chromium (Windows)
         if: runner.os != 'Linux'
         run: python -m playwright install chromium
 
@@ -97,13 +99,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # ubuntu-24.04 по той же причине, что и в lint-test (playwright pin).
+          # ubuntu-24.04 по той же причине, что и в lint-test (playwright pin);
+          # macOS убрана вместе с lint-test (см. комментарий там).
           - os: ubuntu-24.04
             venv-python: .ci-venv/bin/python
           - os: windows-latest
             venv-python: .ci-venv/Scripts/python.exe
-          - os: macos-latest
-            venv-python: .ci-venv/bin/python
     runs-on: ${{ matrix.os }}
     defaults:
       run:
