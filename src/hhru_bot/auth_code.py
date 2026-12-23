@@ -12,6 +12,7 @@ from pathlib import Path
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from .account_profile import read_account_profile
 from .apply.antibot import detect_antibot_on_page
 from .browser import (
     HH_BASE_URL,
@@ -120,9 +121,15 @@ def login_with_code(
     *,
     code_file: Path | None = None,
     timeout_seconds: int = CODE_TIMEOUT_SECONDS,
+    history_path: str | Path = Path("data/history.db"),
     account_dir: str | Path | None = None,
 ) -> None:
-    """Complete login in one browser process and save only confirmed state."""
+    """Complete login in one browser process and save only confirmed state.
+
+    After the session is safely stored, optionally enriches the account
+    profile from ``/profile/me`` (#285) through the same fail-open reader as
+    ``auth.login`` — a broken profile page must never fail the login itself.
+    """
     if not login.strip():
         raise ValueError("Логин не должен быть пустым")
     if timeout_seconds <= 0:
@@ -166,6 +173,15 @@ def login_with_code(
             write_storage_state(
                 context.storage_state(), config.storage_state_file, account_dir=account_dir
             )
+            # Опциональное обогащение профиля (#285) — после сохранения сессии,
+            # пока page ещё жив внутри контекста. read_account_profile сам
+            # fail-open (все DOM/навигационные сбои -> [WARN]); guard ниже
+            # только не даёт узкому except по PlaywrightError перезаписать
+            # реальную ошибку на «сессия не сохранена» — сессия уже сохранена.
+            try:
+                read_account_profile(page, history_path)
+            except PlaywrightError as exc:
+                logger.warning("Чтение профиля после входа не удалось: %s", exc)
     except (PlaywrightError, PlaywrightTimeoutError) as exc:
         raise RuntimeError("Ошибка браузера при входе; сессия не сохранена") from exc
     finally:

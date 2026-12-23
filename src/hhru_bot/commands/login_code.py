@@ -26,6 +26,7 @@ def run(args: argparse.Namespace) -> None:
         config,
         args.login,
         code_file=args.code_file,
+        history_path=args.history,
         account_dir=getattr(args, "account_dir", None),
     )
     print("[OK] Сессия сохранена")
