@@ -11,7 +11,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # ubuntu-24.04, а не ubuntu-latest (=26.04 с декабря 2026): пин
+        # playwright>=1.59,<1.60 не знает платформу ubuntu26.04-x64 и падает
+        # на `playwright install chromium` до запуска тестов. Вернуть
+        # ubuntu-latest, когда пин Playwright расширится на новую версию.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -93,7 +97,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # ubuntu-24.04 по той же причине, что и в lint-test (playwright pin).
+          - os: ubuntu-24.04
             venv-python: .ci-venv/bin/python
           - os: windows-latest
             venv-python: .ci-venv/Scripts/python.exe
@@ -139,7 +144,8 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [lint-test, packaging]
-    runs-on: ubuntu-latest
+    # ubuntu-24.04 по той же причине, что и в lint-test (playwright pin).
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
