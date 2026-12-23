@@ -131,6 +131,13 @@ def _config(tmp_path):
     return type("Config", (), {"storage_state_file": tmp_path / "state.json", "user_agent": None})()
 
 
+@pytest.fixture(autouse=True)
+def _stub_profile_read(monkeypatch):
+    """Шаг чтения профиля (#285) в этих тестах заглушен: в `_Page.locator`
+    профильные селекторы неизвестны. Тесты самого шага мокают заглушку заново."""
+    monkeypatch.setattr("hhru_bot.auth_code.read_account_profile", lambda *_args: 0)
+
+
 def test_login_with_code_keeps_one_context_and_saves_after_auth(
     monkeypatch, tmp_path, caplog, capsys
 ):
@@ -245,6 +252,50 @@ def test_login_with_code_captcha_word_in_body_text_does_not_block(monkeypatch, t
 
     login_with_code(_config(tmp_path), "person@example.com", code_file=code_file)
     assert context.saved is True
+
+
+def test_login_with_code_reads_profile_after_saving_state(monkeypatch, tmp_path):
+    """#285: шаг чтения профиля получает тот же page и history_path, причём
+    строго ПОСЛЕ записи сессии на диск (сессия важнее обогащения)."""
+    page = _Page()
+    context = _Context(page)
+    monkeypatch.setattr("hhru_bot.auth_code.launch_context", lambda *args, **kwargs: context)
+    monkeypatch.setattr("hhru_bot.auth_code.goto_hh", lambda *_args: None)
+    code_file = tmp_path / "code.txt"
+    code_file.write_text("1234\n", encoding="utf-8")
+
+    calls = []
+    monkeypatch.setattr(
+        "hhru_bot.auth_code.read_account_profile",
+        lambda read_page, history_path: calls.append((read_page, history_path)) or 0,
+    )
+    history_path = tmp_path / "history.db"
+    login_with_code(
+        _config(tmp_path), "person@example.com", code_file=code_file, history_path=history_path
+    )
+
+    assert calls == [(page, history_path)]
+    assert (tmp_path / "state.json").exists()
+
+
+def test_login_with_code_survives_profile_step_failure(monkeypatch, tmp_path):
+    """#285: сбой опционального чтения профиля не роняет вход и не
+    перезаписывается на «сессия не сохранена» — сессия уже на диске."""
+    page = _Page()
+    context = _Context(page)
+    monkeypatch.setattr("hhru_bot.auth_code.launch_context", lambda *args, **kwargs: context)
+    monkeypatch.setattr("hhru_bot.auth_code.goto_hh", lambda *_args: None)
+    code_file = tmp_path / "code.txt"
+    code_file.write_text("1234\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "hhru_bot.auth_code.read_account_profile",
+        lambda *_args: (_ for _ in ()).throw(PlaywrightError("profile page down")),
+    )
+
+    login_with_code(_config(tmp_path), "person@example.com", code_file=code_file)
+
+    assert context.saved is True
+    assert (tmp_path / "state.json").exists()
 
 
 def test_read_code_stdin_timeout(monkeypatch):
