@@ -269,8 +269,11 @@ def _run(
     if result.success:
         print(f"  [OK] {card.title} — {card.company}" + (" (dry-run)" if args.dry_run else ""))
     else:
+        from .overlay_census import format_overlay_census
+
         _dump_refusal_census(card, result)
         print(f"  [FAIL] {card.title} — {result.reason}")
+        print(format_overlay_census(result.overlay_census))
 
     # Анти-бан-пауза только после реального действия — тот же инвариант,
     # что у боевого пути (CLAUDE.md: не убирать троттлинг).

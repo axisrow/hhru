@@ -140,3 +140,21 @@ def test_bump_live_closes_channel_after_run(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(FakeLiveChannel, "__init__", _tracking_init)
     assert bump_live_command.run(_args(tmp_path)) is False
     assert created and created[0].closed
+
+
+def test_bump_live_prints_policy_snapshot(tmp_path, monkeypatch, capsys):
+    from hhru_bot.live.scenarios import PrimitiveError
+
+    def refuse(*args, **kwargs):
+        raise PrimitiveError(
+            "policy_refused",
+            "dangerous",
+            forwarded=False,
+            overlay_census=[{"id": "overlay-7", "type": "modal", "disposition": "dangerous"}],
+        )
+
+    _patch_runtime(monkeypatch, _config(tmp_path))
+    monkeypatch.setattr(FakeLiveChannel, "click", refuse)
+    assert bump_live_command.run(_args(tmp_path)) is True
+    output = capsys.readouterr().out
+    assert "policy_refused" in output and "| overlay-7 " in output and "| dangerous " in output

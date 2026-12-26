@@ -304,6 +304,10 @@ def apply_via_live(
     resume_id = resume.resume_id
     vacancy_id = vacancy.vacancy_id
 
+    # Только терминальная ошибка: после успешного восстановления шага
+    # его снимок не должен попадать в отказ следующего шага.
+    refusal: BaseException | None = None
+
     def _result(
         success: bool,
         reason: str,
@@ -321,7 +325,10 @@ def apply_via_live(
         # честный skip_reason.
         census = None
         if not success and not skipped:
-            census = _overlays_best_effort()
+            if isinstance(refusal, (PrimitiveError, ChannelError)) and refusal.census_reported:
+                census = refusal.overlay_census
+            else:
+                census = _overlays_best_effort()
             reason += _overlay_census_suffix(census)
         return ApplyLiveResult(
             resume_id,
@@ -697,6 +704,7 @@ def apply_via_live(
         try:
             url = str(channel.get_state().get("url", ""))
         except (ChannelError, PrimitiveError) as exc:
+            refusal = exc
             return _result(False, f"канал/исполнитель: {exc}")
         parts = urlsplit(url)
         if parts.path.rstrip("/") != f"/vacancy/{vacancy_id}" or not _is_hh_ru_host(parts.netloc):
@@ -765,6 +773,7 @@ def apply_via_live(
             # (мёртвый канал/канонический URL) — прежний uncertain+acted,
             # решает внешний verify #207 (fail-closed).
             if not _tab_on_response_form():
+                refusal = exc.__cause__
                 # Ревью PR #1233: клик мог быть съеден гео-диалогом (ответ
                 # потерян, вкладка осталась на canonical) — census называет
                 # блокер, вердикт тот же (решает verify #207), причина не
@@ -1051,6 +1060,7 @@ def apply_via_live(
             },
         )
     except _ScenarioInterrupted as exc:
+        refusal = exc.__cause__
         # Forwarded/канальный отказ: после submit-клика нельзя знать, дошёл
         # ли отклик (#176) — решает только внешний источник серой зоны.
         # Warning здесь не читается и в skip не переводит: policy_refused
@@ -1062,6 +1072,7 @@ def apply_via_live(
             return _result(False, str(exc))
         return _grey_zone(str(exc), acted=True, uncertain=True)
     except _RefusedBeforeAction as exc:
+        refusal = exc.__cause__
         # Бой 2026-09-23 (#1214): не-forwarded policy_refused на шаге в
         # модалке видимости приходит СЮДА — «действия не было», warning
         # честно объясняет отказ. Probe best-effort (ревью PR #1216):
@@ -1118,7 +1129,22 @@ class _RefusedBeforeAction(Exception):
     """Исполнитель отказал ДО действия (policy/цель) — мутации не было."""
 
 
-class ChannelError(Exception):
+class _LiveError(Exception):
+    """Отличаем явный null (снимок не взят) от старого ответа без поля."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        overlay_census: list[dict] | None = None,
+        census_reported: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.overlay_census = overlay_census
+        self.census_reported = census_reported or overlay_census is not None
+
+
+class ChannelError(_LiveError):
     """Канал недоступен (нет клиента, сервер не поднялся) — сценарий не начат."""
 
 
@@ -1225,7 +1251,9 @@ def bump_via_live(channel, resume, dry_run: bool):
             return BumpResult(resume.id, False, "кнопка поднятия резюме не найдена на странице")
     except (ChannelError, PrimitiveError) as exc:
         # Чтения до клика мутировать не могут — обычный отказ, повтор возможен.
-        return BumpResult(resume.id, False, f"канал/исполнитель: {exc}")
+        return BumpResult(
+            resume.id, False, f"канал/исполнитель: {exc}", overlay_census=exc.overlay_census
+        )
 
     if dry_run:
         return BumpResult(resume.id, True, "dry-run")
@@ -1253,10 +1281,13 @@ def bump_via_live(channel, resume, dry_run: bool):
                 resume.id,
                 False,
                 f"клик поднятия отправлен, исход неопределён ({exc})",
+                overlay_census=exc.overlay_census,
                 acted=True,
                 uncertain=True,
             )
-        return BumpResult(resume.id, False, f"клик не выполнен: {exc}")
+        return BumpResult(
+            resume.id, False, f"клик не выполнен: {exc}", overlay_census=exc.overlay_census
+        )
 
     # Позитивный маркер успеха (#1161): кулдаун-состояние появилось (hh.ru снял
     # кнопку; #1205 — фактически renewal-текст «Поднять в HH:MM») или хотя бы
@@ -1298,16 +1329,29 @@ def bump_via_live(channel, resume, dry_run: bool):
             resume.id,
             False,
             f"клик выполнен, подтверждение не прочитано ({exc})",
+            overlay_census=exc.overlay_census,
             acted=True,
             uncertain=True,
         )
 
 
-class PrimitiveError(Exception):
+class PrimitiveError(_LiveError):
     """Действие вернуло status=error (код транспорта или самого расширения)."""
 
-    def __init__(self, code: str, detail: str, forwarded: bool) -> None:
-        super().__init__(f"{code}: {detail}" if detail else code)
+    def __init__(
+        self,
+        code: str,
+        detail: str,
+        forwarded: bool,
+        *,
+        overlay_census: list[dict] | None = None,
+        census_reported: bool = False,
+    ) -> None:
+        super().__init__(
+            f"{code}: {detail}" if detail else code,
+            overlay_census=overlay_census,
+            census_reported=census_reported,
+        )
         self.code = code
         self.detail = detail
         # True — команда была переслана в браузер, исход неизвестен.
@@ -1550,5 +1594,14 @@ class LiveChannel:
             detail = str(result.get("detail", ""))
             if not detail:
                 detail = _policy_detail(result.get("policy"))
-            raise PrimitiveError(code, detail, forwarded=code in FORWARD_UNKNOWN_CODES)
+            census = result.get("overlayCensus")
+            if not isinstance(census, list) or not all(isinstance(o, dict) for o in census):
+                census = None
+            raise PrimitiveError(
+                code,
+                detail,
+                forwarded=code in FORWARD_UNKNOWN_CODES,
+                overlay_census=census,
+                census_reported="overlayCensus" in result,
+            )
         return response.get("result") or {}

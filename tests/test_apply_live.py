@@ -2023,3 +2023,38 @@ def test_result_is_progress_compatible() -> None:
         progress.begin_attempt()
         assert progress.finish(result) == expected
     assert (progress.applied_count, progress.uncertain_count, progress.skipped_count) == (1, 1, 1)
+
+
+@pytest.mark.parametrize(
+    "snapshot", [None, [], [{"id": "gone", "type": "modal", "disposition": "dangerous"}]]
+)
+def test_refusal_retains_executor_snapshot_after_dom_changes(snapshot, monkeypatch):
+    from types import SimpleNamespace
+
+    from hhru_bot.live.scenarios import ChannelError, LiveChannel, _Collector
+
+    assert ChannelError("offline").overlay_census is None
+    assert PrimitiveError("timeout", "", True).overlay_census is None
+    live = LiveChannel()
+    live._server = SimpleNamespace(response_timeout=1)
+    live._sink_fd = 123
+    live._collector = _Collector(live._events)
+
+    def reply(fd, data):
+        import json
+
+        result = {"error": "policy_refused", "overlayCensus": snapshot}
+        live._collector.write(
+            json.dumps({"id": json.loads(data)["id"], "status": "error", "result": result}) + "\n"
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr("hhru_bot.live.scenarios.os.write", reply)
+        with pytest.raises(PrimitiveError) as caught:
+            live._call(ACTION_FILL, {})
+    assert caught.value.overlay_census == snapshot
+    channel = FakeFormChannel(fill_error=caught.value, overlays=[{"id": "later"}])
+    result = _run(channel, require_resume_select=False, verify=_verify_of("not_found"))
+    assert result.overlay_census == snapshot
+    assert "later" not in result.reason
+    assert not result.acted and not result.uncertain

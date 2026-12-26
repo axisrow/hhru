@@ -240,7 +240,7 @@ def test_apply_live_questions_queue_on_skip(tmp_path, monkeypatch) -> None:
     assert skipped is not None
 
 
-def test_apply_live_refusal_writes_census_dump(tmp_path, monkeypatch) -> None:
+def test_apply_live_refusal_writes_census_dump(tmp_path, monkeypatch, capsys) -> None:
     # #1228: отказной вердикт live-канала несёт census list_overlays и в
     # payload вердикта, и в дамп data/logs — рядом с HTML-снимками
     # Playwright-пути (dump_page_html пишет в тот же LOG_DIR).
@@ -271,3 +271,5 @@ def test_apply_live_refusal_writes_census_dump(tmp_path, monkeypatch) -> None:
     payload = json.loads(dump.read_text())
     assert [o["id"] for o in payload["overlays"]] == ["overlay-1"]
     assert "маркер успешной отправки" in payload["reason"]
+    output = capsys.readouterr().out
+    assert "| disposition " in output and "| overlay-1 " in output

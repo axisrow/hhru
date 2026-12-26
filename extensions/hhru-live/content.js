@@ -251,6 +251,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: false, error: 'sender_not_allowed' });
     return false;
   }
+  // Never expose DOM data to rejected senders or disallowed actions.
+  sendResponse = withRefusalCensus(sendResponse);
   if (message.action === 'list_overlays') {
     sendResponse({ ok: true, overlays: listOverlays() });
     return false;

@@ -62,6 +62,27 @@ function send(message) {
 }
 
 const SCENARIOS = {
+  refusal_census: async () => {
+    const empty = await send({ action: 'wait_element' });
+    const modal = el('div', { class: 'modal', role: 'alertdialog' }, 'Удалить резюме?');
+    const danger = el('button', { 'data-qa': 'delete' }, 'Удалить');
+    modal.appendChild(danger);
+    append(modal, el('div', { class: 'toast-notification' }, 'Обновлено'));
+    const expected = await send({ action: 'list_overlays' });
+    const policy = await send({
+      action: 'click_element', dataQa: 'delete',
+      waitFor: { state: 'hidden', dataQa: 'delete', timeoutMs: 1000 },
+    });
+    const fill = await send({ action: 'fill_element', dataQa: 'missing' });
+    const dismiss = await send({ action: 'dismiss_overlay', id: 'missing' });
+    let foreign;
+    env.chrome.runtime._listeners[0]({ action: 'wait_element' }, { id: 'other' },
+      response => { foreign = response; });
+    vm.runInContext("listOverlays = () => { throw new Error('DOM unavailable'); }", context);
+    const unavailable = await send({ action: 'wait_element' });
+    return { empty, expected, policy, fill, dismiss, foreign, unavailable, clicks: env.clicks.length };
+  },
+
   // Happy path: an explicitly commanded click on a control inside a safe
   // overlay (notification toast) with a declared post-click condition. The
   // site's reaction (hiding the control) satisfies the wait.
