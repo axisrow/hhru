@@ -559,6 +559,11 @@ def fetch_responses(
         cards = page.locator(ns.NEGOTIATION_ITEM)
         count = cards.count()
         if count == 0:
+            if page_num == 0 and not (strict_empty or strict_scrape):
+                # За время ожидания карточек могла появиться форма входа (#1292).
+                require_authenticated_page(
+                    page, auth_cookie_check=has_auth_cookie, login_form_check=has_login_form
+                )
             if page_num == 0 and (strict_empty or strict_scrape) and not cards_rendered:
                 raise ResponsesIndeterminate(
                     f"первая страница negotiations не подтверждена: карточки "
