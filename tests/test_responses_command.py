@@ -601,6 +601,50 @@ def test_responses_run_resume_arg_is_ignored_with_warning(capsys, tmp_path):
     assert "v1" in out
 
 
+@pytest.mark.parametrize("late_login", [True, False], ids=["late-login", "signed-in-empty"])
+def test_responses_run_empty_after_render(capsys, tmp_path, monkeypatch, late_login):
+    """#1292: форма входа может появиться за время ожидания карточек."""
+    from unittest.mock import MagicMock
+
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+    from hhru_bot import browser, responses
+
+    config = _write_config(tmp_path, _minimal_config())
+    args = _args(config, tmp_path / "h.db", since_hours=24.0)
+    launch = MagicMock()
+    page = launch.return_value.__enter__.return_value.new_page.return_value
+    page.context.cookies.return_value = [{"name": "hhtoken", "value": "synthetic"}]
+    cards, login = MagicMock(), MagicMock()
+    cards.count.return_value = login.count.return_value = 0
+    page.locator.side_effect = {
+        responses.ns.NEGOTIATION_ITEM: cards,
+        browser.LOGIN_FORM: login,
+    }.__getitem__
+
+    def timeout(**kwargs):
+        login.count.return_value = int(late_login)
+        raise PlaywrightTimeoutError("empty")
+
+    cards.first.wait_for.side_effect = timeout
+    monkeypatch.setattr(browser, "launch_context", launch)
+    monkeypatch.setattr(responses, "goto_hh", MagicMock())
+    upsert = MagicMock()
+    monkeypatch.setattr(History, "upsert_response", upsert)
+
+    if late_login:
+        with pytest.raises(SystemExit) as exc:
+            responses_cmd.run(args)
+        assert exc.value.code == 1
+        output = capsys.readouterr()
+        assert "форму входа" in output.err
+        assert "нет новых событий" not in output.out
+    else:
+        responses_cmd.run(args)
+        assert "нет новых событий" in capsys.readouterr().out
+    upsert.assert_not_called()
+
+
 def test_responses_run_expired_session_does_not_corrupt_history(capsys, tmp_path, monkeypatch):
     """Истёкшая сессия (NotAuthenticated): exit nonzero, история НЕ затёрта, нет «пусто».
 
