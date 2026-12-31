@@ -54,6 +54,22 @@ def register(subparsers: Any) -> None:
     parser.set_defaults(func=run)
 
 
+def format_overlay_census(overlays: list[dict] | None) -> str:
+    if overlays is None:
+        return "Снимок оверлеев недоступен"
+    rows = [
+        [
+            str(o.get("id") or ""),
+            str(o.get("type") or ""),
+            str(o.get("disposition") or ""),
+            str(o.get("closeControls") or 0),
+            str(o.get("text") or "").strip()[:60],
+        ]
+        for o in overlays
+    ]
+    return _ascii_table(["id", "type", "disposition", "close", "текст"], rows)
+
+
 def run(args: argparse.Namespace) -> bool | CommandExitCode:
     channel = LiveChannel(port=args.port, client_timeout=args.wait_seconds)
     try:
@@ -78,17 +94,7 @@ def run(args: argparse.Namespace) -> bool | CommandExitCode:
     page_url = str(state.get("url", ""))
     if page_url:
         print(f"[INFO] вкладка: {page_url}")
-    rows = [
-        [
-            str(o.get("id") or ""),
-            str(o.get("type") or ""),
-            str(o.get("disposition") or ""),
-            str(o.get("closeControls") or 0),
-            str(o.get("text") or "").strip()[:60],
-        ]
-        for o in overlays
-    ]
-    print(_ascii_table(["id", "type", "disposition", "close", "текст"], rows))
+    print(format_overlay_census(overlays))
 
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)

@@ -104,6 +104,8 @@ class BumpResult:
     # renewal-текст кулдауна) — не сбой: команда печатает [skip], не считает
     # failed и не валит exit-код, как локальный «Пропуск: рано поднимать».
     skipped: bool = False
+    # Только для отказов исполнителя live-канала (#1293).
+    overlay_census: list[dict] | None = None
 
 
 def _renewal_skip_reason(text: str) -> str:

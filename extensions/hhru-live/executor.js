@@ -503,3 +503,18 @@ function getPageState() {
     readyState: typeof document.readyState === 'string' ? document.readyState : null
   };
 }
+
+// #1293: capture the registry before the tab can change. A broken DOM scan
+// must preserve the original refusal and never imply a verified empty list.
+function withRefusalCensus(sendResponse) {
+  return (response) => {
+    if (response.ok !== false) return sendResponse(response);
+    let overlayCensus = null;
+    try {
+      overlayCensus = listOverlays();
+    } catch {
+      // null means unavailable, [] means verified empty.
+    }
+    return sendResponse({ ...response, overlayCensus });
+  };
+}

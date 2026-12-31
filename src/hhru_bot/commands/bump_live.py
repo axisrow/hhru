@@ -52,6 +52,7 @@ def _run(args: argparse.Namespace, config, history, progress: ApplyProgress) -> 
     # Импорт из модуля scenarios, не из пакета: до мержа #1159 пакет
     # hhru_bot.live — namespace (без __init__.py), имена живут в scenarios.
     from ..live.scenarios import ChannelError, LiveChannel, bump_via_live
+    from .overlay_census import format_overlay_census
 
     resumes = resumes_from_args(config, args)
     throttle = Throttle(config.throttle, history)
@@ -116,6 +117,7 @@ def _run(args: argparse.Namespace, config, history, progress: ApplyProgress) -> 
                 progress.failed_count += 1
                 failed = True
                 print(f"  [FAIL] {resume.id} — {result.reason}")
+                print(format_overlay_census(result.overlay_census))
 
             # Анти-бан-пауза только после реального действия — тот же инвариант,
             # что у боевого пути (CLAUDE.md: не убирать троттлинг).

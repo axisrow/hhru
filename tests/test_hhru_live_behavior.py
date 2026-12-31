@@ -846,3 +846,18 @@ def test_hhru_live_content_script_sends_keepalive_ping():
     match = re.search(r"KEEPALIVE_INTERVAL_MS = (\d+)", content)
     assert match is not None
     assert int(match.group(1)) < 30000
+
+
+def test_executor_refusal_census_is_complete_and_private():
+    result = _run_executor_scenario("refusal_census")
+    assert result["clicks"] == 0
+    assert "overlayCensus" not in result["foreign"]
+    assert "overlayCensus" not in result["expected"]
+    assert result["empty"]["overlayCensus"] == []
+    overlays = result["expected"]["overlays"]
+    assert len(overlays) == 2 and all(o["disposition"] for o in overlays)
+    assert result["policy"]["error"] == "policy_refused"
+    for name in ("policy", "fill", "dismiss"):
+        assert result[name]["ok"] is False
+        assert result[name]["overlayCensus"] == overlays
+    assert result["unavailable"] == {"ok": False, "error": "state_required", "overlayCensus": None}
